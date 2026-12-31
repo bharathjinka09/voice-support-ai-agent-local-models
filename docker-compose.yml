@@ -1,0 +1,76 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: support-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+
+  ollama-init:
+    image: ollama/ollama:latest
+    container_name: support-ollama-init
+    depends_on:
+      - ollama
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      "until ollama list >/dev/null 2>&1; do sleep 2; done &&
+       ollama pull qwen2.5:3b &&
+       ollama pull nomic-embed-text"
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+    restart: "no"
+
+  db:
+    image: chromadb/chroma:latest
+    container_name: support-chroma-db
+    ports:
+      - "8001:8000"
+    volumes:
+      - chroma_data:/chroma/chroma
+    environment:
+      - IS_PERSISTENT=TRUE
+      - ANONYMIZED_TELEMETRY=FALSE
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: support-api
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend/docs:/app/docs
+      - whisper_cache:/root/.cache/huggingface
+    environment:
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - CHROMA_HOST=db
+      - CHROMA_PORT=8000
+      - OLLAMA_MODEL=qwen2.5:3b
+      - OLLAMA_EMBED_MODEL=nomic-embed-text
+      - WHISPER_MODEL=base
+      - TTS_VOICE=en-IN-NeerjaNeural
+    depends_on:
+      ollama:
+        condition: service_started
+      db:
+        condition: service_started
+    restart: unless-stopped
+
+  ui:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: support-ui
+    ports:
+      - "3000:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  ollama_data:
+  chroma_data:
+  whisper_cache:
